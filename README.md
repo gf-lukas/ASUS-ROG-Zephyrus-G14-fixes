@@ -19,8 +19,9 @@ this repo (git history has it, see "Removed" at the end).
 | GPU mode | permanently Hybrid, dGPU powers off via runtime D3 | firmware `dgpu_disable=0`, no supergfxctl |
 | Idle power on battery | **5.5-5.9 W** (60 Hz, keyboard backlight off, dGPU asleep) | see "Power" |
 | Refresh rate | 60 Hz on battery, 120 Hz on AC, automatic | `configs/power/install.sh` (user services) |
+| Keyboard colour | follows battery charge, red -> yellow -> green, continuous | same service, via asusctl |
 | Panel monitor | Vitals 86 with GPU sensor through a power-safe `nvidia-smi` wrapper | `configs/gnome/` |
-| asusctl / ROG Control Center | being installed via Homebrew (keyboard, fans, charge limit) | see "asusctl" |
+| asusctl / ROG Control Center | 6.5.0 via Homebrew, profile switching handed to Ubuntu's power menu | see "asusctl" |
 | Wi-Fi / Bluetooth | stock 26.04 firmware, no workarounds active | fixes kept as troubleshooting |
 
 ## Quick setup on a fresh 26.04
@@ -36,6 +37,9 @@ sudo apt install nvidia-driver-580-open && sudo reboot
 
 # 3) refresh-rate mapping + Power Saver at login (no root)
 bash configs/power/install.sh
+
+# 3b) asusctl (see "asusctl"), then hand profiles back to the power menu
+sudo bash configs/asusctl/asusd-defer-to-ppd.sh
 
 # 4) Vitals: install the extension, log out/in once, then
 sudo bash configs/gnome/install-nvidia-smi-powersafe.sh
@@ -83,9 +87,17 @@ Tools (all read-only):
 
 - **power-profiles-daemon** (Ubuntu's power menu) is the only profile selector. It sets `platform_profile`
   (`quiet` / `balanced` / `performance`) and CPU EPP itself on kernel 7.0. Nothing else may write those (see asusctl).
-- **`g14-power-mode.sh`** (user services from `configs/power/install.sh`) only does two things: refresh rate follows
-  AC/battery (`watch`, re-applied after suspend), and Power Saver is selected at every login (`startup`).
-  `status` prints the state. Log: `~/.local/state/g14-power/apply.log`, only real changes.
+- **`g14-power-mode.sh`** (user services from `configs/power/install.sh`) does three things: refresh rate follows
+  AC/battery (`watch`, re-applied after suspend), the keyboard colour follows the battery charge (same loop), and
+  Power Saver is selected at every login (`startup`). `status` prints the state. Log:
+  `~/.local/state/g14-power/apply.log`, only real changes and errors.
+- **Keyboard colour:** hue 0 -> 120 (red `ff0000` at 0 %, yellow `ffff00` at 50 %, green `00ff00` at 100 %),
+  continuous, the same while charging; battery status `Full` / `Not charging` (charge limit reached) is green. Read
+  from sysfs every 5 s without forks, `asusctl aura effect static -c RRGGBB` only when the colour changes (about once
+  per percent) and after resume. Only the colour is set: the backlight level stays manual and an off backlight stays
+  off (verified). The GA403WR firmware has no charge-level effect of its own (asusd's `aura_support.ron`: Static,
+  Breathe, RainbowCycle, RainbowWave, Pulse); the Windows effect was computed by software too.
+  `G14_KBD_CHARGE_COLOUR=0` turns it off, `g14-power-mode.sh kbd` sets it once.
 - **No supergfxctl.** Staying in Hybrid needs no mode switching; runtime D3 turns the dGPU off. Integrated mode
   (dGPU off the bus) measured no better (11 W vs 10 W in Sep 2026) and costs a logout per switch.
 - **No root helpers.** Ubuntu's nvidia package sets `power/control=auto` for the dGPU
@@ -133,7 +145,7 @@ and it shortens the time to the next step. Not seen on AC (no discharge). Stoppi
 - **Decision: wait for NVIDIA's release.** After each NVIDIA driver update, run the wake trace across a 1 % battery
   step on battery; no `nv_acpi_nvpcf_event` stack = fixed.
 
-### asusctl via Homebrew (in progress)
+### asusctl via Homebrew
 
 G-Helper-like control (keyboard backlight + timeout on battery, fan curves, battery charge limit, CPU/GPU power
 limits) comes from asusctl + ROG Control Center. The kernel already exposes everything through `asus-armoury`
@@ -156,10 +168,15 @@ sudo systemctl enable --now asusd.service asus-shutdown.service
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-Then keep power-profiles-daemon in charge: in `/etc/asusd/asusd.ron` (created on first start) set
-`change_platform_profile_on_ac: false`, `change_platform_profile_on_battery: false`,
-`platform_profile_linked_epp: false`, and restart asusd. Running both unconfigured races over `platform_profile` and
-EPP (asusctl docs). Not yet verified on this machine; the GA403 (2025) is not explicitly listed upstream.
+Then keep power-profiles-daemon in charge: `sudo bash configs/asusctl/asusd-defer-to-ppd.sh` (`--check` first).
+asusd's defaults are `change_platform_profile_on_ac/on_battery: true` (Performance on AC, Quiet on battery) and
+`platform_profile_linked_epp: true`; running that next to power-profiles-daemon races over `platform_profile` and
+EPP (asusctl docs). The script sets all three to `false` with asusd stopped (it rewrites its config on exit).
+
+Installed and working since 2026-12-01: `asusctl info` reports board GA403WR, `aura_support.ron` knows the GA403WR
+(keyboard power zone, basic modes), the keyboard colour is driven by `g14-power-mode.sh`. Fan curves and charge limit
+are not configured yet. On 26.04 `asusctl` lives in `/home/linuxbrew/.linuxbrew/bin` (not in systemd's user PATH;
+the script falls back to that path). Updates come with `brew upgrade --cask`, not apt.
 
 ### Bluetooth headset microphone on 26.04 (not re-tested)
 

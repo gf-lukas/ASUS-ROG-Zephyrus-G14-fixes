@@ -1,7 +1,10 @@
 #!/bin/bash
-# g14-power-mode.sh - display refresh rate follows the power source (Ubuntu 26.04, GNOME Wayland).
+# g14-power-mode.sh - display refresh rate follows the power source (Ubuntu 26.04, GNOME Wayland),
+# keyboard colour follows the battery charge.
 #
 #   battery -> 60 Hz, AC -> 120 Hz on the built-in panel (measured: 60 Hz saves ~1.5 W at idle).
+#   keyboard: static colour, continuous red (0 %) -> yellow (50 %) -> green (100 % or Full), via asusctl.
+#             Only the colour is set; the backlight level stays manual. G14_KBD_CHARGE_COLOUR=0 disables it.
 #
 # Everything else is left to the stock services on purpose:
 #   - power-profiles-daemon (Ubuntu's power menu) sets platform_profile (quiet/balanced/performance) and CPU EPP.
@@ -12,7 +15,8 @@
 # Usage:
 #   g14-power-mode.sh apply      set the refresh rate for the current power source
 #   g14-power-mode.sh startup    login: select Power Saver in the power menu, then apply
-#   g14-power-mode.sh watch      re-apply on AC/battery change and after suspend (user service)
+#   g14-power-mode.sh watch      re-apply on AC/battery change and after suspend, keyboard colour (user service)
+#   g14-power-mode.sh kbd        set the keyboard colour for the current charge once
 #   g14-power-mode.sh status     print power source, profile, refresh rate and dGPU state
 #
 # Overrides: G14_REFRESH_DC_HZ (60), G14_REFRESH_AC_HZ (120). Log: ~/.local/state/g14-power/apply.log
@@ -74,17 +78,55 @@ startup() {
   return 1
 }
 
+# Keyboard colour from the battery charge: hue 0 (red) at 0 % -> 60 (yellow) at 50 % -> 120 (green) at 100 %,
+# continuous, same while charging. "Full" / "Not charging" (e.g. stopped at a charge limit) counts as full = green.
+# Prints RRGGBB. No forks: runs every WATCH_INTERVAL.
+kbd_colour() {
+  local bat cap=100 st="" h r g
+  for bat in /sys/class/power_supply/BAT*; do
+    [[ -r "$bat/capacity" ]] || continue
+    read -r cap < "$bat/capacity"
+    read -r st < "$bat/status"
+    break
+  done
+  [[ "$st" == "Full" || "$st" == "Not charging" ]] && cap=100
+  (( cap < 0 )) && cap=0
+  (( cap > 100 )) && cap=100
+  h=$(( cap * 120 / 100 ))
+  if (( h <= 60 )); then r=255; g=$(( h * 255 / 60 )); else r=$(( (120 - h) * 255 / 60 )); g=255; fi
+  printf '%02x%02x00' "$r" "$g"
+}
+
+KBD_LAST_COLOUR=""
+apply_kbd_colour() {
+  local c asusctl
+  [[ "${G14_KBD_CHARGE_COLOUR:-1}" == "1" ]] || return 0
+  asusctl="$(command -v asusctl || echo /home/linuxbrew/.linuxbrew/bin/asusctl)"
+  [[ -x "$asusctl" ]] || return 0
+  c="$(kbd_colour)"
+  [[ "$c" == "$KBD_LAST_COLOUR" && "${1:-}" != "force" ]] && return 0
+  if "$asusctl" aura effect static -c "$c" >/dev/null 2>&1; then
+    KBD_LAST_COLOUR="$c"
+  else
+    log "keyboard: asusctl could not set colour $c (asusd running?)"
+    KBD_LAST_COLOUR=""   # retry next tick
+  fi
+}
+
 watch_loop() {
-  local last="" now tick prev_tick
+  local last="" now tick prev_tick resumed
   prev_tick="$(date +%s)"
   while true; do
     now="$(power_source)"
     printf -v tick '%(%s)T' -1
     # a gap much longer than the interval means the machine was suspended: Mutter can reset the mode on resume
-    if [[ "$now" != "$last" ]] || (( tick - prev_tick > WATCH_INTERVAL * 4 )); then
+    resumed=0
+    (( tick - prev_tick > WATCH_INTERVAL * 4 )) && resumed=1
+    if [[ "$now" != "$last" ]] || (( resumed )); then
       apply >/dev/null
       last="$now"
     fi
+    if (( resumed )); then apply_kbd_colour force; else apply_kbd_colour; fi
     prev_tick="$tick"
     sleep "$WATCH_INTERVAL"
   done
@@ -108,6 +150,7 @@ status() {
   else
     echo "dgpu=not on PCI bus (dgpu_disable=1?)"
   fi
+  echo "kbd_colour=$(kbd_colour) (for the current charge)"
   echo "watch_service=$(systemctl --user is-active g14-power-acdc-monitor.service 2>/dev/null)"
 }
 
@@ -115,6 +158,7 @@ case "${1:-}" in
   apply)   apply ;;
   startup) startup ;;
   watch)   watch_loop ;;
+  kbd)     apply_kbd_colour force ;;
   status)  status ;;
-  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
