@@ -11,7 +11,7 @@
 #     /usr/bin/nvidia-smi. Your terminal `nvidia-smi` is unchanged.
 #   * A looping --query-gpu invocation is emulated here. Every tick the wrapper reads the PCI
 #     runtime PM state of the dGPU from sysfs (no driver call):
-#       - device not on the bus (supergfxctl Integrated) .... prints an N/A line, never queries
+#       - device not on the bus (firmware dgpu_disable=1) ... prints an N/A line, never queries
 #       - runtime_status != active ......................... prints an N/A line, never queries (GPU asleep)
 #       - active ........................................... someone woke the GPU: a job, an offloaded app,
 #                                                              or the driver's own ~20 s idle tail after the

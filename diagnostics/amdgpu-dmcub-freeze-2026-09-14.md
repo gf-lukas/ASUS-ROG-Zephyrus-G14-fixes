@@ -4,6 +4,9 @@
 verified after reboot: `DMUB hardware initialized: version=0x09002C01`. A third freeze
 (2026-09-20 17:30, same signature, ~26h uptime) happened before the fix was applied.
 
+**Update 2026-12-01:** Ubuntu 26.04 ships and loads DMUB `0x09003F00` (newer than `0x09002C01`), so the pin is not
+needed there and the script was removed from the repo (restore from commit `a709091` if a downgrade happens again).
+
 ## Symptom
 
 Total system freeze — display frozen, input dead, no SSH, no VT switch. Only

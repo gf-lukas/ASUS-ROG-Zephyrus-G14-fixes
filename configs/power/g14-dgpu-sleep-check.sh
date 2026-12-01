@@ -29,15 +29,13 @@ battery_watts() {
 }
 
 snapshot() {
-  local bdf dev mode drv card
-  mode="$(timeout 5 supergfxctl -g 2>/dev/null || echo unknown)"
+  local bdf dev drv card
   bdf="$(find_bdf)"
   echo "time:            $(date '+%H:%M:%S')"
-  echo "supergfx mode:   $mode"
   echo "ac online:       $(cat /sys/class/power_supply/AC*/online 2>/dev/null | head -1)"
   echo "battery:         $(cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -1), draw $(battery_watts) W"
   if [[ -z "$bdf" ]]; then
-    echo "dgpu:            not on the PCI bus (Integrated mode)"
+    echo "dgpu:            not on the PCI bus (firmware dgpu_disable=1?)"
     return
   fi
   dev="/sys/bus/pci/devices/$bdf"

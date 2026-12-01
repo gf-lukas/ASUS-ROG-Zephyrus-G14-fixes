@@ -1,10 +1,10 @@
 [Unit]
-Description=G14 power startup default (Eco)
+Description=G14 power: Power Saver at login, refresh rate for the power source
 After=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash -lc 'for i in $(seq 1 30); do powerprofilesctl set power-saver && break; sleep 2; done; %h/.local/bin/g14-power-mode.sh apply --logout-on-pending no || true'
+ExecStart=%h/.local/bin/g14-power-mode.sh startup
 
 [Install]
 WantedBy=default.target
